@@ -45,6 +45,7 @@ details summary{cursor:pointer}
 </div>
 
 <main id="panel" hidden>
+  <p class="hint" id="target" style="margin:0 0 16px"></p>
   <div class="box">
     <h2 class="t" id="ftitle">Добавить фильм</h2>
     <form class="f" id="form">
@@ -72,8 +73,15 @@ details summary{cursor:pointer}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rid=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
-let films=[],cur=null,cfg=null;
-try{cfg=JSON.parse(localStorage.getItem('rvcfg')||'null')}catch(e){}
+let films=[],cur=null,cfg=null,P='',lastCommit='';
+try{cfg=JSON.parse(localStorage.getItem('rvcast')||'null')}catch(e){}
+
+/* Если сайт лежит не в корне репозитория (а в подпапке), берём путь к ней из адреса страницы */
+function setBase(){const h=location.hostname.toLowerCase(),seg=location.pathname.split('/').filter(Boolean);
+  if(seg.length&&!location.pathname.endsWith('/'))seg.pop();
+  if(h.endsWith('.github.io')&&cfg&&cfg.repo.split('/')[1]&&cfg.repo.split('/')[1].toLowerCase()!==h)seg.shift();
+  try{P=seg.length?seg.map(decodeURIComponent).join('/')+'/':''}catch(e){P=''}}
+const F=()=>P+'data/films.json';
 
 /* ===== работа с GitHub API: каждое «Сохранить» сразу делает коммит в репозиторий ===== */
 const enc=s=>{const b=new TextEncoder().encode(s);let x='';for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x)};
@@ -81,7 +89,7 @@ const dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),
 async function gh(path,opt={}){
   const r=await fetch('https://api.github.com/repos/'+cfg.repo+path,{cache:'no-store',...opt,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+cfg.token,...(opt.headers||{})}});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok){if(r.status===401){logout();throw new Error('Токен не подошёл, войдите заново')}const e=new Error(j.message||'Ошибка '+r.status);e.status=r.status;throw e}
+  if(!r.ok){if(r.status===401){logout();throw new Error('Токен не подошёл, войдите заново')}const e=new Error((j.message||'Ошибка '+r.status)+(r.status===403?' — у токена нет права записи (Contents: Read and write) для этого репозитория':''));e.status=r.status;throw e}
   return j}
 const q=p=>'/contents/'+p.split('/').map(encodeURIComponent).join('/');
 async function readJson(file,fallback){
@@ -90,34 +98,34 @@ async function readJson(file,fallback){
 async function mutate(file,fallback,fn,msg){
   for(let i=0;i<3;i++){
     const {data,sha}=await readJson(file,fallback),out=fn(data);
-    try{await gh(q(file),{method:'PUT',body:JSON.stringify({message:msg,content:enc(JSON.stringify(out,null,1)+'\n'),branch:cfg.branch,...(sha?{sha}:{})})});return out}
+    try{const res=await gh(q(file),{method:'PUT',body:JSON.stringify({message:msg,content:enc(JSON.stringify(out,null,1)+'\n'),branch:cfg.branch,...(sha?{sha}:{})})});lastCommit=(res.commit&&res.commit.html_url)||'';return out}
     catch(e){if(i<2&&(e.status===409||e.status===422))continue;throw e}}}
 const fileB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(new Error('Не удалось прочитать файл'));r.readAsDataURL(f)});
 async function uploadPoster(file,id){
   if(file.size>8*1024*1024)throw new Error('Постер слишком большой (больше 8 МБ). Сожмите картинку.');
-  const ext=(file.name.match(/\.(jpe?g|png|webp|gif|avif)$/i)||['','jpg'])[1].toLowerCase(),path='posters/'+id+'-'+rid(3)+'.'+ext;
-  await gh(q(path),{method:'PUT',body:JSON.stringify({message:'Постер: '+id,content:await fileB64(file),branch:cfg.branch})});return path}
-async function dropFile(path){try{const j=await gh(q(path)+'?ref='+encodeURIComponent(cfg.branch));await gh(q(path),{method:'DELETE',body:JSON.stringify({message:'Удалить '+path,sha:j.sha,branch:cfg.branch})})}catch(e){}}
+  const ext=(file.name.match(/\.(jpe?g|png|webp|gif|avif)$/i)||['','jpg'])[1].toLowerCase(),rel='posters/'+id+'-'+rid(3)+'.'+ext;
+  await gh(q(P+rel),{method:'PUT',body:JSON.stringify({message:'Постер: '+id,content:await fileB64(file),branch:cfg.branch})});return rel}
+async function dropFile(path){path=P+path;try{const j=await gh(q(path)+'?ref='+encodeURIComponent(cfg.branch));await gh(q(path),{method:'DELETE',body:JSON.stringify({message:'Удалить '+path,sha:j.sha,branch:cfg.branch})})}catch(e){}}
 
 /* ===== вход ===== */
-function show(ok){$('login').hidden=ok;$('panel').hidden=!ok;$('out').hidden=!ok}
-function logout(){cfg=null;try{localStorage.removeItem('rvcfg')}catch(e){}show(false)}
+function show(ok){if(ok&&cfg)$('target').textContent='Сохранение идёт в репозиторий '+cfg.repo+' (ветка '+cfg.branch+'), файл '+F();$('login').hidden=ok;$('panel').hidden=!ok;$('out').hidden=!ok}
+function logout(){cfg=null;try{localStorage.removeItem('rvcast')}catch(e){}show(false)}
 function guessRepo(){const h=location.hostname,p=location.pathname.split('/').filter(Boolean);
   if(!h.endsWith('.github.io'))return '';const o=h.split('.')[0];return o+'/'+((p[0]&&!/\.html?$/.test(p[0]))?p[0]:h)}
 async function start(){
   newFilm();
-  if(cfg&&cfg.token){try{await load();show(true);return}catch(e){if(!cfg)return}}
+  if(cfg&&cfg.token){setBase();try{await load();show(true);return}catch(e){if(!cfg)return}}
   $('repo').value=(cfg&&cfg.repo)||guessRepo();show(false)}
 $('lf').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';
   const repo=$('repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');
-  cfg={repo,token:$('pw').value.trim(),branch:'main'};
+  cfg={repo,token:$('pw').value.trim(),branch:'main'};setBase();
   try{const r=await gh('');if(!r.permissions||!r.permissions.push)throw new Error('У токена нет права записи (Contents: Read and write)');
-    cfg.branch=r.default_branch;localStorage.setItem('rvcfg',JSON.stringify(cfg));$('pw').value='';await load();show(true)}
+    cfg.branch=r.default_branch;localStorage.setItem('rvcast',JSON.stringify(cfg));$('pw').value='';await load();show(true)}
   catch(x){$('lerr').textContent=x.status===404?'Репозиторий не найден или токен не имеет к нему доступа':x.message;cfg=null}};
 $('out').onclick=logout;
 
 /* ===== каталог ===== */
-async function load(){films=(await readJson('data/films.json',[])).data;films.sort((a,b)=>(b.created||0)-(a.created||0));list()}
+async function load(){films=(await readJson(F(),[])).data;films.sort((a,b)=>(b.created||0)-(a.created||0));list()}
 function list(){
   $('list').innerHTML=films.length?films.map(f=>`<div class="item">${f.poster?`<img src="${esc(f.poster)}" alt="">`:'<div class="ph"></div>'}
     <div class="grow"><b>${esc(f.title)}</b><br><small>${esc(f.year||'')}${f.year?' · ':''}таблиц: ${(f.tables||[]).length}, ролей: ${(f.tables||[]).reduce((n,t)=>n+(t.rows||[]).length,0)}</small></div>
@@ -125,7 +133,7 @@ function list(){
   document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>edit(films.find(f=>f.id===b.dataset.e)));
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const f=films.find(x=>x.id===b.dataset.d);
     if(!confirm('Удалить «'+f.title+'» вместе со всеми таблицами?'))return;b.disabled=true;
-    try{films=await mutate('data/films.json',[],a=>a.filter(x=>x.id!==f.id),'Удалить: '+f.title);if(/^posters\//.test(f.poster||''))dropFile(f.poster);if(cur&&cur.id===f.id)newFilm();list()}catch(x){alert(x.message);b.disabled=false}});
+    try{films=await mutate(F(),[],a=>a.filter(x=>x.id!==f.id),'Удалить: '+f.title);if(/^posters\//.test(f.poster||''))dropFile(f.poster);if(cur&&cur.id===f.id)newFilm();list()}catch(x){alert(x.message);b.disabled=false}});
 }
 
 /* ===== форма фильма ===== */
@@ -174,10 +182,10 @@ $('form').onsubmit=async e=>{e.preventDefault();$('err').textContent='';const bt
     const tables=cur.tables.map(t=>({id:t.id,name:(t.name||'').trim(),rows:t.rows.map(r=>({character:(r.character||'').trim(),performer:fixLink(r.performer)})).filter(r=>r.character||r.performer)})).filter(t=>t.name||t.rows.length);
     const f={id:cur.id,created:cur.created,title,year:$('year').value.trim(),desc:$('desc').value.trim(),poster,tables};
     const old=films.find(x=>x.id===f.id);
-    films=await mutate('data/films.json',[],a=>{const i=a.findIndex(x=>x.id===f.id);if(i>=0)a[i]=f;else a.push(f);return a},(old?'Изменить: ':'Добавить: ')+title);
+    films=await mutate(F(),[],a=>{const i=a.findIndex(x=>x.id===f.id);if(i>=0)a[i]=f;else a.push(f);return a},(old?'Изменить: ':'Добавить: ')+title);
     if(old&&file&&/^posters\//.test(old.poster||'')&&old.poster!==poster)dropFile(old.poster);
     films.sort((a,b)=>(b.created||0)-(a.created||0));list();newFilm();
-    $('err').innerHTML='<span class="ok">Сохранено. На сайте изменения появятся примерно через минуту.</span>';
+    $('err').innerHTML='<span class="ok">Сохранено в GitHub'+(lastCommit?' (<a href="'+esc(lastCommit)+'" target="_blank" rel="noopener" style="color:inherit">посмотреть коммит</a>)':'')+'. На сайте изменения появятся примерно через минуту.</span>';
   }catch(x){$('err').textContent=x.message}
   finally{btn.disabled=false;btn.textContent='Сохранить'}};
 start();
