@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RE:Voice Studio — роли и исполнители</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>:root{--bg:#0b1a1e;--panel:#12272d;--ink:#e6efef;--muted:#92a9ae;--line:#24424a;--rec:#1f8a55;--on-rec:#fff;color-scheme:dark}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="#/"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>RE:Voice Studio</a>
+    <form class="search" id="sf" role="search"><input type="text" id="q" placeholder="Поиск по названию" aria-label="Поиск по названию"></form>
+  </header>
+  <main id="main"></main>
+  <footer>RE:Voice Studio · <a href="admin.html" style="color:inherit">Панель студии</a></footer>
+</div>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let films=[];
+
+/* Принимаем только http(s)-ссылки; «vk.com/id1» без схемы дополняем сами */
+function safeUrl(s){
+  s=String(s||'').trim();if(!s)return null;
+  if(!/^[a-z][a-z0-9+.-]*:/i.test(s)){if(/^[^\s/]+\.[^\s/]{2,}/.test(s))s='https://'+s;else return null}
+  try{const u=new URL(s);return /^https?:$/.test(u.protocol)?u.href:null}catch(e){return null}}
+const shortUrl=u=>{try{const x=new URL(u);return (x.host.replace(/^www\./,'')+x.pathname+x.search).replace(/\/$/,'')}catch(e){return u}};
+function performer(v){
+  const u=safeUrl(v);
+  return u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(u))}</a>`:esc(v||'—')}
+const poster=(f,cls)=>f.poster?`<img src="${esc(f.poster)}" alt="Постер: ${esc(f.title)}" loading="lazy">`:`<div class="ph">${esc(f.title)}</div>`;
+
+function list(){
+  const q=$('q').value.trim().toLowerCase();
+  const r=films.filter(f=>!q||(f.title||'').toLowerCase().includes(q));
+  document.title='RE:Voice Studio — роли и исполнители';
+  $('main').innerHTML=`<h1>Фильмы</h1>`+(r.length?`<div class="grid">${r.map(f=>
+    `<a class="card" href="#/film/${esc(f.id)}"><span class="pic">${poster(f)}</span><h3>${esc(f.title)}</h3>${f.year?`<small>${esc(f.year)}</small>`:''}</a>`).join('')}</div>`
+    :`<p class="empty">${films.length?'Ничего не найдено.':'Фильмов пока нет.'}</p>`);
+}
+function film(id){
+  const f=films.find(x=>x.id===id);
+  if(!f){$('main').innerHTML='<a class="back" href="#/">← Ко всем фильмам</a><p class="empty">Такого фильма нет.</p>';return}
+  document.title=f.title+' — RE:Voice Studio';
+  const tables=(f.tables||[]).filter(t=>t.rows&&t.rows.length);
+  $('main').innerHTML=`<a class="back" href="#/">← Ко всем фильмам</a>
+  <div class="film"><div class="pic">${poster(f)}</div>
+  <div><h1>${esc(f.title)}</h1>${f.year?`<p class="meta">${esc(f.year)}</p>`:''}
+  ${f.desc?`<p class="desc">${esc(f.desc)}</p>`:''}
+  ${tables.length?tables.map(t=>`<section class="tblwrap">${t.name?`<h2>${esc(t.name)}</h2>`:''}
+    <div class="scroll"><table class="cast"><thead><tr><th scope="col">Персонаж</th><th scope="col">Исполнитель</th></tr></thead><tbody>
+    ${t.rows.map(r=>`<tr><td>${esc(r.character)}</td><td>${performer(r.performer)}</td></tr>`).join('')}
+    </tbody></table></div></section>`).join(''):'<p class="empty">Таблица ролей пока не заполнена.</p>'}
+  </div></div>`;
+}
+function route(){
+  const m=location.hash.match(/^#\/film\/([\w-]+)/);
+  m?film(m[1]):list();scrollTo(0,0)}
+$('sf').onsubmit=e=>{e.preventDefault();if(location.hash&&location.hash!=='#/')location.hash='#/';else list()};
+$('q').oninput=()=>{if(/^#\/film\//.test(location.hash))location.hash='#/';else list()};
+addEventListener('hashchange',route);
+fetch('data/films.json?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()})
+  .then(d=>{films=(Array.isArray(d)?d:[]).sort((a,b)=>(b.created||0)-(a.created||0));route()})
+  .catch(()=>{$('main').innerHTML='<p class="empty">Не удалось загрузить данные. Откройте сайт по ссылке GitHub Pages (а не как файл с компьютера).</p>'});
+</script>
+</body>
+</html>

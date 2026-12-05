@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Панель студии — RE:Voice Studio</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:24px}
+form.f{display:grid;gap:14px}.two{display:grid;grid-template-columns:1fr 130px;gap:12px}
+@media(max-width:560px){.two{grid-template-columns:1fr}}
+.item{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.item:first-child{border-top:0}.item img,.item .ph{width:46px;height:69px;object-fit:cover;border-radius:6px;background:var(--line)}
+.item .grow{flex:1;min-width:180px}.item small{color:var(--muted)}
+.login{max-width:560px;margin:40px auto}.login ol{margin:0 0 16px;padding-left:20px;color:var(--muted);font-size:14px}.login code{background:var(--bg);padding:1px 5px;border-radius:4px}
+.ok{color:#2a8a5b}
+.tblock{border:1.5px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px}
+.thead2{display:flex;gap:10px;align-items:center}.thead2 input{flex:1}
+.trow,.rowsh{display:grid;grid-template-columns:1fr 1.4fr 44px;gap:8px;align-items:center}
+.rowsh{font-size:13px;color:var(--muted)}
+.trows{display:grid;gap:8px}
+@media(max-width:620px){.trow{grid-template-columns:1fr 44px}.trow .rp{grid-column:1/-1;order:3}.rowsh{display:none}}
+details summary{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><a class="logo" href="index.html"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>RE:Voice Studio</a><nav><a href="index.html">На сайт</a><button class="btn sm" id="out" hidden>Выйти</button></nav></header>
+
+<div class="box login" id="login" hidden>
+  <h2 class="t">Вход для студии</h2>
+  <ol>
+    <li>На GitHub откройте Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+    <li>В «Repository access» выберите только репозиторий этого сайта, в «Permissions → Contents» поставьте <b>Read and write</b>.</li>
+    <li>Скопируйте токен (начинается с <code>github_pat_</code>) и вставьте ниже. Он хранится только в этом браузере.</li>
+  </ol>
+  <form class="f" id="lf">
+    <label>Репозиторий <span class="hint">(владелец/название, например ivan/revoice-cast)</span><input type="text" id="repo" required placeholder="владелец/репозиторий"></label>
+    <label>Токен<input type="password" id="pw" autocomplete="off" required></label>
+    <p class="err" id="lerr"></p><button class="btn rec">Войти</button></form>
+</div>
+
+<main id="panel" hidden>
+  <div class="box">
+    <h2 class="t" id="ftitle">Добавить фильм</h2>
+    <form class="f" id="form">
+      <div class="two"><label>Название<input type="text" id="title" required maxlength="120" placeholder="Например: Воин (2011) / Warrior"></label><label>Год<input type="text" id="year" maxlength="9" placeholder="2011"></label></div>
+      <label>Описание <span class="hint">(необязательно)</span><textarea id="desc" rows="3" maxlength="1500"></textarea></label>
+      <label>Постер: загрузить файл <span class="hint">(JPG, PNG или WebP, лучше 2:3; сохранится в папку posters/ репозитория)</span><input type="file" id="posterFile" accept="image/*"></label>
+      <label>или ссылка на постер<input type="text" id="poster" placeholder="https://… или posters/имя.jpg"></label>
+
+      <div>
+        <b style="font-size:15px">Таблицы ролей</b>
+        <span class="hint">в таблице: персонаж и ссылка на исполнителя. Таблиц можно сделать несколько (например, «Основной состав», «Второй состав»).</span>
+        <div id="tbls" style="display:grid;gap:14px;margin-top:10px"></div>
+        <button class="btn rec sm" type="button" id="addtbl" style="margin-top:12px">+ Создать таблицу</button>
+      </div>
+
+      <p class="err" id="err" role="alert"></p>
+      <div style="display:flex;gap:10px"><button class="btn rec" id="save">Сохранить</button><button class="btn" type="button" id="cancel" hidden>Отмена</button></div>
+    </form>
+  </div>
+  <div class="box"><h2 class="t">Каталог</h2><div id="list"></div></div>
+</main>
+</div>
+
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rid=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let films=[],cur=null,cfg=null;
+try{cfg=JSON.parse(localStorage.getItem('rvcfg')||'null')}catch(e){}
+
+/* ===== работа с GitHub API: каждое «Сохранить» сразу делает коммит в репозиторий ===== */
+const enc=s=>{const b=new TextEncoder().encode(s);let x='';for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x)};
+const dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+async function gh(path,opt={}){
+  const r=await fetch('https://api.github.com/repos/'+cfg.repo+path,{cache:'no-store',...opt,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+cfg.token,...(opt.headers||{})}});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){if(r.status===401){logout();throw new Error('Токен не подошёл, войдите заново')}const e=new Error(j.message||'Ошибка '+r.status);e.status=r.status;throw e}
+  return j}
+const q=p=>'/contents/'+p.split('/').map(encodeURIComponent).join('/');
+async function readJson(file,fallback){
+  try{const j=await gh(q(file)+'?ref='+encodeURIComponent(cfg.branch));return{data:JSON.parse(dec(j.content)),sha:j.sha}}
+  catch(e){if(e.status===404)return{data:fallback,sha:null};throw e}}
+async function mutate(file,fallback,fn,msg){
+  for(let i=0;i<3;i++){
+    const {data,sha}=await readJson(file,fallback),out=fn(data);
+    try{await gh(q(file),{method:'PUT',body:JSON.stringify({message:msg,content:enc(JSON.stringify(out,null,1)+'\n'),branch:cfg.branch,...(sha?{sha}:{})})});return out}
+    catch(e){if(i<2&&(e.status===409||e.status===422))continue;throw e}}}
+const fileB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(new Error('Не удалось прочитать файл'));r.readAsDataURL(f)});
+async function uploadPoster(file,id){
+  if(file.size>8*1024*1024)throw new Error('Постер слишком большой (больше 8 МБ). Сожмите картинку.');
+  const ext=(file.name.match(/\.(jpe?g|png|webp|gif|avif)$/i)||['','jpg'])[1].toLowerCase(),path='posters/'+id+'-'+rid(3)+'.'+ext;
+  await gh(q(path),{method:'PUT',body:JSON.stringify({message:'Постер: '+id,content:await fileB64(file),branch:cfg.branch})});return path}
+async function dropFile(path){try{const j=await gh(q(path)+'?ref='+encodeURIComponent(cfg.branch));await gh(q(path),{method:'DELETE',body:JSON.stringify({message:'Удалить '+path,sha:j.sha,branch:cfg.branch})})}catch(e){}}
+
+/* ===== вход ===== */
+function show(ok){$('login').hidden=ok;$('panel').hidden=!ok;$('out').hidden=!ok}
+function logout(){cfg=null;try{localStorage.removeItem('rvcfg')}catch(e){}show(false)}
+function guessRepo(){const h=location.hostname,p=location.pathname.split('/').filter(Boolean);
+  if(!h.endsWith('.github.io'))return '';const o=h.split('.')[0];return o+'/'+((p[0]&&!/\.html?$/.test(p[0]))?p[0]:h)}
+async function start(){
+  newFilm();
+  if(cfg&&cfg.token){try{await load();show(true);return}catch(e){if(!cfg)return}}
+  $('repo').value=(cfg&&cfg.repo)||guessRepo();show(false)}
+$('lf').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';
+  const repo=$('repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');
+  cfg={repo,token:$('pw').value.trim(),branch:'main'};
+  try{const r=await gh('');if(!r.permissions||!r.permissions.push)throw new Error('У токена нет права записи (Contents: Read and write)');
+    cfg.branch=r.default_branch;localStorage.setItem('rvcfg',JSON.stringify(cfg));$('pw').value='';await load();show(true)}
+  catch(x){$('lerr').textContent=x.status===404?'Репозиторий не найден или токен не имеет к нему доступа':x.message;cfg=null}};
+$('out').onclick=logout;
+
+/* ===== каталог ===== */
+async function load(){films=(await readJson('data/films.json',[])).data;films.sort((a,b)=>(b.created||0)-(a.created||0));list()}
+function list(){
+  $('list').innerHTML=films.length?films.map(f=>`<div class="item">${f.poster?`<img src="${esc(f.poster)}" alt="">`:'<div class="ph"></div>'}
+    <div class="grow"><b>${esc(f.title)}</b><br><small>${esc(f.year||'')}${f.year?' · ':''}таблиц: ${(f.tables||[]).length}, ролей: ${(f.tables||[]).reduce((n,t)=>n+(t.rows||[]).length,0)}</small></div>
+    <button class="btn sm" data-e="${esc(f.id)}">Изменить</button><button class="btn sm" data-d="${esc(f.id)}">Удалить</button></div>`).join(''):'<p class="hint">Фильмов пока нет.</p>';
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>edit(films.find(f=>f.id===b.dataset.e)));
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const f=films.find(x=>x.id===b.dataset.d);
+    if(!confirm('Удалить «'+f.title+'» вместе со всеми таблицами?'))return;b.disabled=true;
+    try{films=await mutate('data/films.json',[],a=>a.filter(x=>x.id!==f.id),'Удалить: '+f.title);if(/^posters\//.test(f.poster||''))dropFile(f.poster);if(cur&&cur.id===f.id)newFilm();list()}catch(x){alert(x.message);b.disabled=false}});
+}
+
+/* ===== форма фильма ===== */
+const emptyRow=()=>({character:'',performer:''});
+const newTable=()=>({id:rid(3),name:'',rows:[emptyRow(),emptyRow(),emptyRow()]});
+function newFilm(){cur={id:rid(5),created:Date.now(),title:'',year:'',desc:'',poster:'',tables:[newTable()],isNew:true};fill()}
+function edit(f){cur=JSON.parse(JSON.stringify(f));cur.tables=cur.tables||[];cur.isNew=false;fill();scrollTo({top:0,behavior:'smooth'})}
+function fill(){
+  $('ftitle').textContent=cur.isNew?'Добавить фильм':'Изменить: '+cur.title;
+  $('title').value=cur.title;$('year').value=cur.year||'';$('desc').value=cur.desc||'';$('poster').value=cur.poster||'';$('posterFile').value='';
+  $('cancel').hidden=cur.isNew;$('err').textContent='';renderTables()}
+$('cancel').onclick=()=>newFilm();
+
+/* ===== таблицы ролей (состояние хранится в cur.tables, поля обновляют его сразу) ===== */
+const rowHtml=r=>`<div class="trow"><input type="text" class="rc" value="${esc(r.character)}" placeholder="Персонаж" maxlength="120" aria-label="Персонаж"><input type="text" class="rp" value="${esc(r.performer)}" placeholder="Ссылка на исполнителя" maxlength="300" aria-label="Ссылка на исполнителя"><button type="button" class="btn sm" data-rm aria-label="Убрать строку">×</button></div>`;
+function renderTables(){
+  $('tbls').innerHTML=cur.tables.length?cur.tables.map(t=>`<div class="tblock">
+    <div class="thead2"><input type="text" class="tn" value="${esc(t.name)}" placeholder="Название таблицы (необязательно)" maxlength="80" aria-label="Название таблицы"><button type="button" class="btn sm" data-dt>Удалить таблицу</button></div>
+    <div class="rowsh"><span>Персонаж</span><span>Исполнитель (ссылка)</span><span></span></div>
+    <div class="trows">${t.rows.map(rowHtml).join('')}</div>
+    <div><button type="button" class="btn sm" data-ar>+ Добавить строку</button></div>
+    <details><summary class="hint">Вставить списком</summary>
+      <label style="margin-top:8px">По одной строке: «Персонаж | ссылка» (можно вставить две колонки из Excel/Google Таблиц)<textarea rows="5" placeholder="Тони Старк | https://vk.com/ivanov&#10;Тор | https://t.me/petrov"></textarea></label>
+      <button type="button" class="btn sm" data-bulk style="margin-top:8px">Добавить из списка</button></details>
+  </div>`).join(''):'<p class="hint">Таблиц пока нет — нажмите «Создать таблицу».</p>'}
+const loc=el=>{const b=el.closest('.tblock'),ti=[...$('tbls').children].indexOf(b),row=el.closest('.trow');return{b,t:cur.tables[ti],ti,ri:row?[...row.parentNode.children].indexOf(row):-1}};
+$('tbls').addEventListener('input',e=>{const el=e.target,{t,ri}=loc(el);if(!t)return;
+  if(el.classList.contains('tn'))t.name=el.value;else if(el.classList.contains('rc'))t.rows[ri].character=el.value;else if(el.classList.contains('rp'))t.rows[ri].performer=el.value});
+$('tbls').addEventListener('click',e=>{const el=e.target.closest('button');if(!el)return;const {b,t,ri,ti}=loc(el);
+  if(el.hasAttribute('data-dt')){if(t.rows.some(r=>r.character||r.performer)&&!confirm('Удалить таблицу?'))return;cur.tables.splice(ti,1);renderTables()}
+  else if(el.hasAttribute('data-ar')){t.rows.push(emptyRow());renderTables();const rs=$('tbls').children[ti].querySelectorAll('.rc');rs[rs.length-1].focus()}
+  else if(el.hasAttribute('data-rm')){t.rows.splice(ri,1);renderTables()}
+  else if(el.hasAttribute('data-bulk')){
+    const ta=b.querySelector('textarea');
+    const add=ta.value.split('\n').map(x=>x.trim()).filter(Boolean).map(l=>{const p=l.split(/\t|\|/).map(x=>x.trim());return{character:p[0]||'',performer:p.slice(1).join(' ').trim()}});
+    if(!add.length)return;t.rows=t.rows.filter(r=>r.character||r.performer).concat(add);renderTables()}});
+$('addtbl').onclick=()=>{cur.tables.push(newTable());renderTables()};
+
+/* ===== сохранение ===== */
+const fixLink=s=>{s=(s||'').trim();return s&&!/^[a-z][a-z0-9+.-]*:/i.test(s)&&/^[^\s/]+\.[^\s/]{2,}/.test(s)?'https://'+s:s};
+$('form').onsubmit=async e=>{e.preventDefault();$('err').textContent='';const btn=$('save');btn.disabled=true;btn.textContent='Сохраняю…';
+  try{
+    const title=$('title').value.trim();if(!title)throw new Error('Укажите название');
+    let poster=$('poster').value.trim();const file=$('posterFile').files[0];
+    if(file)poster=await uploadPoster(file,cur.id);
+    const tables=cur.tables.map(t=>({id:t.id,name:(t.name||'').trim(),rows:t.rows.map(r=>({character:(r.character||'').trim(),performer:fixLink(r.performer)})).filter(r=>r.character||r.performer)})).filter(t=>t.name||t.rows.length);
+    const f={id:cur.id,created:cur.created,title,year:$('year').value.trim(),desc:$('desc').value.trim(),poster,tables};
+    const old=films.find(x=>x.id===f.id);
+    films=await mutate('data/films.json',[],a=>{const i=a.findIndex(x=>x.id===f.id);if(i>=0)a[i]=f;else a.push(f);return a},(old?'Изменить: ':'Добавить: ')+title);
+    if(old&&file&&/^posters\//.test(old.poster||'')&&old.poster!==poster)dropFile(old.poster);
+    films.sort((a,b)=>(b.created||0)-(a.created||0));list();newFilm();
+    $('err').innerHTML='<span class="ok">Сохранено. На сайте изменения появятся примерно через минуту.</span>';
+  }catch(x){$('err').textContent=x.message}
+  finally{btn.disabled=false;btn.textContent='Сохранить'}};
+start();
+</script>
+</body>
+</html>
