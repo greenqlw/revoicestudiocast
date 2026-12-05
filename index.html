@@ -66,9 +66,18 @@ function route(){
 $('sf').onsubmit=e=>{e.preventDefault();if(location.hash&&location.hash!=='#/')location.hash='#/';else list()};
 $('q').oninput=()=>{if(/^#\/film\//.test(location.hash))location.hash='#/';else list()};
 addEventListener('hashchange',route);
-fetch('data/films.json?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()})
-  .then(d=>{films=(Array.isArray(d)?d:[]).sort((a,b)=>(b.created||0)-(a.created||0));route()})
-  .catch(()=>{$('main').innerHTML='<p class="empty">Не удалось загрузить данные. Откройте сайт по ссылке GitHub Pages (а не как файл с компьютера).</p>'});
+const fail=t=>{$('main').innerHTML='<p class="empty">Не удалось загрузить данные.<br><small>'+esc(t)+'</small></p>'};
+(async()=>{
+  let d=[];
+  try{
+    const r=await fetch('data/films.json?t='+Date.now(),{cache:'no-store'});
+    if(r.status===404)d=[];                       // файла ещё нет — просто пустой каталог
+    else if(!r.ok)return fail('Сервер ответил: '+r.status+' '+r.statusText);
+    else{const t=await r.text();try{d=JSON.parse(t.replace(/^\uFEFF/,''))}catch(e){return fail('Файл data/films.json повреждён: '+e.message)}}
+  }catch(e){return fail('Нет связи с файлом data/films.json ('+e.message+'). Если открыли страницу файлом с компьютера — откройте её по ссылке GitHub Pages.')}
+  films=(Array.isArray(d)?d:[]).filter(f=>f&&f.id).sort((a,b)=>(b.created||0)-(a.created||0));
+  try{route()}catch(e){fail('Ошибка отображения: '+e.message)}
+})();
 </script>
 </body>
 </html>
