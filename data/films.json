@@ -34,5 +34,33 @@
     ]
    }
   ]
+ },
+ {
+  "id": "4937a5dc30",
+  "created": 1796670335092,
+  "title": "Человек-Паук: За Пределами Вселенных (2027) / Spider-Man: Beyond the Spider-Verse",
+  "year": "2027",
+  "desc": "",
+  "poster": "posters/4937a5dc30-77002b.png",
+  "tables": [
+   {
+    "id": "db6c2c",
+    "name": "",
+    "rows": [
+     {
+      "character": "Майлз Моралес",
+      "performer": "https://fish.audio/m/6cd7958f54f7423682efc1f5528c0899"
+     },
+     {
+      "character": "Папа Майлза",
+      "performer": "https://fish.audio/m/d3aa7244286743d696ed305923429314"
+     },
+     {
+      "character": "Мигель О'Хара",
+      "performer": "https://fish.audio/m/4f56dc7a024d411da3128e53538a0c4d"
+     }
+    ]
+   }
+  ]
  }
 ]
